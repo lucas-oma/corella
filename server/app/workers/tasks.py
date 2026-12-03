@@ -1033,10 +1033,11 @@ def generate_report_task(meeting_id: str) -> None:
     READY — dispatched fire-and-forget from both process_meeting_audio's
     success path and live_session.py's _finalize() success path, same
     two-call-sites pattern as corella.index_meeting_search. Skips
-    silently, not a failure, if no LLM provider is connected or the
-    transcript is empty — the existing manual "Generate report" button in
-    MeetingDetail.tsx still works whenever the user wants to (re)run it,
-    on this meeting or any other.
+    silently if no LLM provider is connected. Any other failure (LLM error
+    such as no credits, empty transcript, bad output) is stored on
+    meeting.report_error so the page shows it, and the owner can retry
+    from MeetingDetail.tsx; that retry fires the post-call if it's the
+    meeting's first successful report.
     """
     try:
         asyncio.run(_with_engine_cleanup(_generate_report_async(meeting_id)))
