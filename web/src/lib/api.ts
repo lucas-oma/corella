@@ -225,6 +225,9 @@ export interface Meeting {
   duration_seconds: number | null;
   has_audio: boolean;
   processing_error: string | null;
+  // Why the last report run failed (e.g. the LLM provider is out of
+  // credits) — null once a report succeeds.
+  report_error: string | null;
   summary: string | null;
   key_topics: string[] | null;
   sentiment: string | null;

@@ -11,7 +11,7 @@ from pathlib import Path
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 
 from app.core import storage
 from app.core.config import get_settings
@@ -32,7 +32,7 @@ from app.models.meeting import (
 from app.models.user import User
 from app.models.voice_identity import VoiceIdentity
 from app.services.access import searchable_kb_keywords
-from app.services.admin.call_hooks import dispatch_post_call, dispatch_pre_call, record_hook_queue_failure
+from app.services.admin.call_hooks import dispatch_post_call, dispatch_pre_call, fire_post_call
 from app.services.alignment.align import align
 from app.services.asr import deepgram
 from app.services.asr.keyword_prompt import keywords_to_initial_prompt
@@ -1033,10 +1033,11 @@ def generate_report_task(meeting_id: str) -> None:
     READY — dispatched fire-and-forget from both process_meeting_audio's
     success path and live_session.py's _finalize() success path, same
     two-call-sites pattern as corella.index_meeting_search. Skips
-    silently, not a failure, if no LLM provider is connected or the
-    transcript is empty — the existing manual "Generate report" button in
-    MeetingDetail.tsx still works whenever the user wants to (re)run it,
-    on this meeting or any other.
+    silently if no LLM provider is connected. Any other failure (LLM error
+    such as no credits, empty transcript, bad output) is stored on
+    meeting.report_error so the page shows it, and the owner can retry
+    from MeetingDetail.tsx; that retry fires the post-call if it's the
+    meeting's first successful report.
     """
     try:
         asyncio.run(_with_engine_cleanup(_generate_report_async(meeting_id)))
@@ -1061,27 +1062,30 @@ async def _generate_report_async(meeting_id: str) -> None:
         try:
             result = await run_generate_report(db, meeting, provider)
         except ReportError as e:
-            logger.info("generate_report: skipped for meeting %s: %s", meeting_id, e)
+            # Already recorded on meeting.report_error by generate_report.
+            logger.info("generate_report: failed for meeting %s: %s", meeting_id, e)
+            return
+        except Exception:
+            # Anything unexpected would otherwise leave the page polling a
+            # report that never arrives — record a generic reason so the
+            # owner sees the failure and can retry.
+            logger.exception("generate_report: unexpected failure for meeting %s", meeting_id)
+            await db.rollback()
+            await db.execute(
+                update(Meeting)
+                .where(Meeting.id == UUID(meeting_id))
+                .values(report_error="Report generation failed unexpectedly. Try again.")
+            )
+            await db.commit()
             return
 
-        # Only the automatic path fires this — never the manual "Regenerate
-        # report" route (api/meetings.py:create_meeting_report), and only
-        # after a *successful* report, since the template's placeholders
-        # need real summary/report data. dispatch_post_call is a no-op if
-        # this meeting's call type has no post-call configured, and never
+        # Only after a *successful* report, since the template's
+        # placeholders need real summary/report data. A no-op if this
+        # meeting's call type has no post-call configured, and never
         # raises — a broken hook must never affect the meeting's own
-        # success. Async types queue a second task so this worker doesn't
-        # sit on the far-side timeout.
-        if meeting.call_type is not None and meeting.call_type.post_call_async:
-            try:
-                celery_app.send_task("corella.dispatch_post_call", args=[meeting_id])
-            except Exception:
-                logger.exception("Failed to queue post-call for meeting %s", meeting_id)
-                await record_hook_queue_failure(db, meeting, "post")
-                await db.commit()
-        else:
-            await dispatch_post_call(db, meeting, result)
-            await db.commit()
+        # success. The manual report route also fires it, but only when
+        # its run is the meeting's first successful report.
+        await fire_post_call(db, meeting, result)
 
 
 @celery_app.task(name="corella.dispatch_pre_call")

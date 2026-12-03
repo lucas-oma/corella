@@ -50,6 +50,22 @@ class ReportResult:
 
 
 async def generate_report(db: AsyncSession, meeting: Meeting, provider: ResolvedProvider) -> ReportResult:
+    """Generates and persists the report. On ReportError, records the
+    reason on meeting.report_error (committed) before re-raising, so both
+    the automatic worker path and the manual route leave a visible failure
+    behind; a successful run clears it. No pending changes exist at any
+    ReportError point (the cost ledger is already committed), so committing
+    here only writes the error.
+    """
+    try:
+        return await _generate_report(db, meeting, provider)
+    except ReportError as e:
+        meeting.report_error = str(e)[:2000]
+        await db.commit()
+        raise
+
+
+async def _generate_report(db: AsyncSession, meeting: Meeting, provider: ResolvedProvider) -> ReportResult:
     segments = list(
         await db.scalars(
             select(TranscriptSegment)
@@ -161,6 +177,7 @@ async def generate_report(db: AsyncSession, meeting: Meeting, provider: Resolved
     meeting.sentiment = sentiment
     meeting.notable_quotes = notable_quotes
     meeting.coach_score = coach_score
+    meeting.report_error = None
     await db.commit()
     # add_meeting_cost above updated estimated_cost_usd via a raw UPDATE,
     # which bypasses this in-memory object — refresh to pick up the true

@@ -33,7 +33,7 @@ from app.schemas.hook_log import HookLogRead
 from app.schemas.meeting import GroupMeetingRead, MeetingCreate, MeetingRead, MeetingSearchResult
 from app.schemas.report import ActionItemRead, ActionItemUpdate, ReportResponse
 from app.schemas.transcript import TranscriptSegmentRead
-from app.services.admin.call_hooks import dispatch_pre_call, record_hook_queue_failure
+from app.services.admin.call_hooks import dispatch_pre_call, fire_post_call, record_hook_queue_failure
 from app.services.copilot.report import ReportError, generate_report
 from app.services.embeddings.qdrant_store import delete_meeting_chunks
 from app.services.embeddings.qdrant_store import search_meetings as qdrant_search_meetings
@@ -467,6 +467,9 @@ async def create_meeting_report(
     db: AsyncSession = Depends(get_db),
 ) -> ReportResponse:
     meeting = await _get_owned_meeting(meeting_id, ctx, db)
+    # First successful report = the automatic one never landed (e.g. the
+    # LLM provider had no credits), so this call's post-call never fired.
+    is_first_report = meeting.summary is None
 
     provider = await resolve_provider(db, ctx.user.id)
     if provider is None:
@@ -479,6 +482,9 @@ async def create_meeting_report(
         result = await generate_report(db, meeting, provider)
     except ReportError as e:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e)) from e
+
+    if is_first_report:
+        await fire_post_call(db, meeting, result)
 
     return ReportResponse(
         title=result.title,

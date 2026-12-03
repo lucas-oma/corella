@@ -59,7 +59,7 @@ The `sk_live_` prefix is how the server tells a key apart from a JWT **without**
 | `GET` | `/api/meetings/{id}` | Meeting + report fields. **Group-visible** — see [Access](#access-what-the-key-can-see) |
 | `GET` | `/api/meetings/{id}/transcript` | Owner, org owner/admin, or super_admin |
 | `GET` | `/api/meetings/{id}/insights` | Owner, org owner/admin, or super_admin |
-| `POST` | `/api/meetings/{id}/report` | Owner only; synchronous regenerate |
+| `POST` | `/api/meetings/{id}/report` | Owner only; synchronous generate / retry / regenerate |
 | WS | `/ws/meetings/{id}/live` | Live recording |
 
 Everything else is JWT-only. In particular an API key **cannot**:
@@ -111,7 +111,7 @@ Response (`201`) — `MeetingRead`:
   "id": "3fa2...", "title": "Sales call with Acme", "status": "recording",
   "call_type": { "id": "...", "name": "Sales", "slug": "sales", "is_default": false },
   "started_at": null, "ended_at": null, "duration_seconds": null,
-  "has_audio": false, "processing_error": null,
+  "has_audio": false, "processing_error": null, "report_error": null,
   "summary": null, "key_topics": null, "sentiment": null, "notable_quotes": null,
   "coach_score": null, "estimated_cost_usd": null,
   "created_at": "2026-09-08T12:00:00Z", "owner_id": "...", "owner_name": "...",
@@ -121,20 +121,26 @@ Response (`201`) — `MeetingRead`:
 
 `started_at` stays `null` until a live WebSocket actually connects. Use `id` to open the WebSocket.
 
+`report_error` is the reason the last report run failed (e.g. the LLM provider returned an error such as no credits, the model output was unparseable, or the summary came back empty), or `null`. It is set by both the automatic report and `POST /report`, and cleared by the next successful run. A `ready` meeting with `summary: null` and a non-null `report_error` will not get a report on its own. The owner has to retry with `POST /report`.
+
 ### Read a meeting / its results
 
 ```
 GET  /api/meetings/{id}              → MeetingRead (as above)
 GET  /api/meetings/{id}/transcript   → [{ id, speaker_label, linked_user_id, speaker_id, channel, start_ms, end_ms, text }, ...]
 GET  /api/meetings/{id}/insights     → [{ id, at_ms, suggestion, blockers: [string], coach_score, sentiment }, ...]
-POST /api/meetings/{id}/report       → generates (or regenerates) the summary/report synchronously
+POST /api/meetings/{id}/report       → generates, retries, or regenerates the summary/report synchronously
 ```
 
 **Transcript.** `channel` is `"me"` | `"them"` | `"unknown"` — the audio pipe, not the printed name. `speaker_label` may still be `null` while same-room diarization catches up (or permanently, for a voice that never accumulated enough speech). `linked_user_id` is set only when the label resolved to an enrolled account — render `"Me"` only when it equals the viewing user's id. `speaker_id` is the meeting-scoped speaker row (stable across label changes like `Speaker 2` → `Ana`). `{{corella.transcript}}` / the report prompt use those identities (`Me` / `Speaker N` / a name), not the raw channel.
 
 **Insights.** The persisted live-copilot timeline, timestamp-ordered. `at_ms` lines up with `transcript[].start_ms` / `end_ms`. `sentiment` is one of `Hostile`, `Tense`, `Frustrated`, `Skeptical`, `Neutral`, `Engaged`, `Positive`, `Enthusiastic`, or JSON `null` (unknown model output is dropped, not coerced). This shape does **not** include `action_items` — those on the live `copilot` WebSocket message are per-cycle suggestions; the durable open/done action items live on the report (`POST /report` / post-call payload).
 
-**`POST /report`.** Owner-only (not even an org admin of someone else's meeting). Requires an LLM provider connected for that account (`422` otherwise). Synchronous. A normal auto-generated report already fires once a recording finishes; this is for a forced refresh. **It does not fire the post-call hook** — regenerating is not "the conversation ending" a second time.
+**`POST /report`.** Owner-only (not even an org admin of someone else's meeting). Requires an LLM provider connected for that account (`422` otherwise). Synchronous. A normal auto-generated report already fires once a recording finishes; this route is for a retry after a failed or skipped auto-report, or a forced refresh. On failure it returns `422` and also stores the reason in `report_error`. On success it clears `report_error`.
+
+Post-call hook behaviour depends on whether the meeting already had a report:
+- **No report yet** (`summary` was `null`, because the auto-report failed or was skipped): a successful run **fires the post-call hook**, since the call ended without one.
+- **Report already exists**: a regenerate **does not fire** the post-call hook. Regenerating is not "the conversation ending" a second time.
 
 ### Meeting status
 
@@ -288,13 +294,17 @@ Default: fires **synchronously** from `POST /api/meetings`, before the response 
 
 ### After the call (post-call)
 
-Fires **once**, right after a call's report finishes **auto**-generating (the Celery `generate_report` task). Not from `POST /api/meetings/{id}/report`. Not if auto-report is skipped (no LLM provider, or `ReportError`). Timeout `post_call_timeout_seconds` (default **30s**). Failures are logged and swallowed — they never mark the meeting failed. **Don't wait (async)** (default off) queues `corella.dispatch_post_call` so the report worker does not sit on that timeout.
+Fires **once** per meeting, after the meeting's **first** successful report:
+- **Auto-report succeeds** (the Celery `generate_report` task): the worker fires the hook. A later `POST /report` regenerate sees the existing summary and does not fire it again.
+- **Auto-report fails or is skipped** (no LLM provider, or `ReportError` such as no credits): nothing fires, and the reason is stored in `report_error`. When the owner later retries with `POST /api/meetings/{id}/report` and it succeeds, **that** run fires the hook, once.
+- **Known edge case**: if the auto-report is still running when the owner calls `POST /report` (the web UI only shows the button after waiting 60s for the auto-report) and both succeed, the hook fires **twice**. This needs an LLM call slower than 60s.
+ Timeout `post_call_timeout_seconds` (default **30s**). Failures are logged and swallowed — they never mark the meeting failed. **Don't wait (async)** (default off) queues `corella.dispatch_post_call` so the report worker does not sit on that timeout.
 
 - **Method / URL / headers**: same shape as pre-call (defaults to `POST`).
 - **Body**: either a hand-written JSON template with `{{placeholder}}` tokens, or — with **"Send everything"** on — the full structured payload below, no template needed. Send-everything **wins** over a template (the template is not also applied).
 - Post-call always starts from `Content-Type: application/json`, then merges custom headers, then applies the four mandatory headers. A custom header can override `Content-Type`; it cannot override the `X-Corella-*` names.
 
-If auto-report is skipped, the post-call never runs even if the hook is configured. The meeting can still be `ready` with empty report fields.
+If auto-report is skipped or fails, the post-call does not run until a later `POST /report` succeeds. Until then the meeting can be `ready` with empty report fields and, after a failure, a non-null `report_error`.
 
 Org owner/admins can open a meeting and expand **API logs** to see each pre/post attempt (method, URL, status, redacted headers/body). Regular members never see this. `GET /api/meetings/{id}/hook-logs` is org-admin (or super_admin) only (403 otherwise). Credential-named headers (`Authorization`, `*secret*`, `*token*`, …) and resolved `{{secret.NAME}}` values are stored as `••••`.
 
@@ -397,7 +407,7 @@ These are the ones that bite integrations. All are real behavior, not omissions.
 9. **Audio format is fixed.** PCM16LE mono 16 kHz, channel byte prefix. No `Content-Type`, no JSON wrapper, no Opus/WebM.
 10. **Partial transcripts are UI-only.** Only `transcript` (and later diarization rewrites of those segments) is persisted.
 11. **Live `copilot.action_items` ≠ report action items.** The WS field is ephemeral per cycle. Durable items are `GET /action-items` with `source=live|report`. The report / post-call payload is the digest (`source=report`) only. `GET /insights` has suggestion/blockers/score/sentiment, not those live action items.
-12. **Post-call runs only after a successful auto-report.** No LLM connected → no auto-report → no hook, even if the recording finalized to `ready`. Manual `POST /report` also does not fire it.
+12. **Post-call runs after the first successful report, not necessarily the auto-report.** No LLM connected or a failed auto-report → no hook yet (check `report_error`). A later successful `POST /report` fires it. Regenerating an existing report never does.
 13. **Pre-call failure is silent to the caller.** You still get `201`. The most common prod miss is DNS: the hostname in the hook URL does not resolve *inside* the api container (`Name or service not known`). Org owner/admins can open the meeting's **API logs**; otherwise check Corella logs or your receiving endpoint.
 14. **Mandatory hook headers always win.** You cannot spoof `X-Corella-Meeting-Id` or `X-Corella-Org-Id` via custom header config.
 15. **`GET /meetings/{id}` is group-visible; transcript is not.** An API key whose owner shares a group in that org can read a colleague's summary, not their transcript.
