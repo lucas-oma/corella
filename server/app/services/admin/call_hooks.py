@@ -534,9 +534,12 @@ async def dispatch_post_call(db: AsyncSession, meeting: Meeting, report: ReportR
     """Fires the admin-configured post-call for this meeting's call type,
     if one is configured — a no-op (not an error) when there's no type,
     it has no post-call enabled, or no URL. Called once, right after a
-    *successful* automatic report generation (app/workers/tasks.py);
-    never from the manual "Regenerate report" route — regenerating isn't
-    "a conversation ending" a second time.
+    *successful* automatic report generation (app/workers/tasks.py), or
+    from the manual report route when that run is the meeting's *first*
+    successful report (the automatic one failed, e.g. no LLM credits) —
+    the call ended without its post-call ever firing. Never on a true
+    regenerate: that isn't "a conversation ending" a second time. Both
+    go through fire_post_call below.
 
     Sync (default): awaited in the generate_report worker after the
     report is persisted. Async: the same function from
@@ -656,3 +659,29 @@ async def dispatch_post_call(db: AsyncSession, meeting: Meeting, report: ReportR
         duration_ms=duration_ms,
         secret_values=secrets,
     )
+
+
+async def fire_post_call(db: AsyncSession, meeting: Meeting, report: ReportResult) -> None:
+    """Runs this meeting's post-call after a successful report: queued on
+    the worker for async call types (so the caller doesn't sit on the
+    far-side timeout), awaited inline otherwise. Shared by the automatic
+    report task and the manual report route's first-report recovery. Never
+    raises; commits so hook logs / queue failures persist.
+    """
+    # Lazy: celery_app is light, but keep this services module free of a
+    # hard import-time dependency on the worker package.
+    from app.workers.celery_app import celery_app
+
+    call_type = meeting.call_type
+    if call_type is not None and call_type.post_call_async:
+        if not call_type.post_call_enabled or not call_type.post_call_url:
+            return
+        try:
+            celery_app.send_task("corella.dispatch_post_call", args=[str(meeting.id)])
+        except Exception:
+            logger.exception("Failed to queue post-call for meeting %s", meeting.id)
+            await record_hook_queue_failure(db, meeting, "post")
+            await db.commit()
+        return
+    await dispatch_post_call(db, meeting, report)
+    await db.commit()

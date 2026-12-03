@@ -698,7 +698,9 @@ export default function MeetingDetail() {
       let items = await api.listActionItems(meetingId);
       if (cancelled) return;
       setActionItems(items);
-      if (meeting.summary) return;
+      // A recorded failure means the auto report already ran and won't
+      // land on its own — show it (and Retry) instead of a spinner.
+      if (meeting.summary || meeting.report_error) return;
       setReportPending(true);
       while (!cancelled && Date.now() < deadline) {
         await new Promise((resolve) => setTimeout(resolve, REPORT_POLL_INTERVAL_MS));
@@ -706,7 +708,7 @@ export default function MeetingDetail() {
         const [fresh, freshItems] = await Promise.all([api.getMeeting(meetingId), api.listActionItems(meetingId)]);
         if (cancelled) return;
         items = freshItems;
-        if (fresh.summary) {
+        if (fresh.summary || fresh.report_error) {
           setMeeting(fresh);
           setActionItems(items);
           break;
@@ -746,13 +748,18 @@ export default function MeetingDetail() {
               notable_quotes: report.notable_quotes,
               coach_score: report.coach_score,
               estimated_cost_usd: report.estimated_cost_usd,
+              report_error: null,
             }
           : prev,
       );
       setActionItems(await api.listActionItems(meetingId));
       setSpeakerShare(speakerShareFromApi(report.speaker_share));
     } catch (err) {
-      setReportError(err instanceof ApiError ? err.message : "Couldn't generate the report");
+      const message = err instanceof ApiError ? err.message : "Couldn't generate the report";
+      setReportError(message);
+      // The server persisted this too (meetings.report_error) — mirror it so
+      // the card reads the same as it will after a reload.
+      if (err instanceof ApiError) setMeeting((prev) => (prev ? { ...prev, report_error: message } : prev));
     } finally {
       setGeneratingReport(false);
     }
@@ -951,9 +958,13 @@ export default function MeetingDetail() {
                   )}
                 </div>
 
-                {reportError && <p className="mb-3 text-sm text-status-danger">{reportError}</p>}
+                {(reportError ?? meeting.report_error) && (
+                  <p className="mb-3 text-sm text-status-danger">
+                    Report failed: {reportError ?? meeting.report_error}
+                  </p>
+                )}
 
-                {!isOwner && !meeting.summary && actionItems.length === 0 && (
+                {!isOwner && !meeting.summary && !meeting.report_error && actionItems.length === 0 && (
                   <p className="text-sm text-ink-muted">
                     {reportPending ? "Generating report…" : "No report yet."}
                   </p>
@@ -973,7 +984,7 @@ export default function MeetingDetail() {
                         disabled={generatingReport || providerConnected === null}
                         className="btn-secondary"
                       >
-                        {generatingReport ? "Generating…" : "Generate report"}
+                        {generatingReport ? "Generating…" : meeting.report_error ? "Retry" : "Generate report"}
                       </button>
                     )}
                   </>

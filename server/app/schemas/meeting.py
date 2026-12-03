@@ -32,6 +32,7 @@ class MeetingRead(BaseModel):
     duration_seconds: int | None
     has_audio: bool
     processing_error: str | None
+    report_error: str | None
     summary: str | None
     key_topics: list[str] | None
     sentiment: str | None

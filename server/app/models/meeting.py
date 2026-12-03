@@ -78,6 +78,11 @@ class Meeting(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     audio_path: Mapped[str | None] = mapped_column(String(1024))
     summary: Mapped[str | None] = mapped_column(Text)
     processing_error: Mapped[str | None] = mapped_column(Text)
+    # Why the last report run failed (LLM error, unparseable output, empty
+    # summary) — set by app/services/copilot/report.py:generate_report,
+    # cleared on the next success. Lets the UI show the failure + Retry
+    # instead of polling for a report that's never coming.
+    report_error: Mapped[str | None] = mapped_column(Text)
     # Admin-managed (app/models/call_type.py) — SET NULL rather than
     # CASCADE so deleting a call type never deletes or blocks deleting the
     # meetings that used it; a meeting whose type was later removed just
