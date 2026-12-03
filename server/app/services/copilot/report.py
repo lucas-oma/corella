@@ -11,7 +11,7 @@ from app.services.copilot.json_parse import as_str_list, parse_json_response
 from app.services.copilot.sentiment import SENTIMENT_CHOICES, parse_sentiment
 from app.services.copilot.talk_ratio import talk_ratio
 from app.services.llm.base import LLMError, LLMMessage, complete
-from app.services.llm.pricing import estimate_cost_usd
+from app.services.llm.pricing import response_cost_usd
 from app.services.llm.resolve import ResolvedProvider
 from app.services.transcript_format import format_transcript, speaker_share
 
@@ -137,9 +137,7 @@ async def _generate_report(db: AsyncSession, meeting: Meeting, provider: Resolve
     # cleanly, so track and commit it before parsing can fail. Logged even
     # when cost is None (unpriced model) — add_meeting_cost still records
     # the ledger row, just skips the meeting's running-total bump.
-    cost = estimate_cost_usd(
-        provider.provider, provider.model, response.input_tokens, response.output_tokens
-    )
+    cost = response_cost_usd(provider.provider, provider.model, response)
     await add_meeting_cost(
         db,
         meeting.id,

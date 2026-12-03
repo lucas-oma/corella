@@ -100,6 +100,7 @@ class Settings(BaseSettings):
     anthropic_api_key: str | None = None
     openai_api_key: str | None = None
     gemini_api_key: str | None = None
+    openrouter_api_key: str | None = None
     ollama_base_url: str | None = None
 
     # Live recording (app/ws/live_session.py)
@@ -224,10 +225,13 @@ class Settings(BaseSettings):
     # CallProfile UI yet). The Anthropic default is a verified-current model
     # ID; OpenAI/Gemini/Ollama defaults are my best knowledge without an
     # authoritative source to check against — override these if they're
-    # stale by the time you're reading this.
+    # stale by the time you're reading this. OpenRouter ids are
+    # `vendor/model` (e.g. deepseek/deepseek-v4.1-flash); the default is
+    # the same Gemini Flash model as the direct Gemini provider.
     default_model_anthropic: str = "claude-sonnet-5"
     default_model_openai: str = "gpt-4o-mini"
     default_model_gemini: str = "gemini-3.6-flash"
+    default_model_openrouter: str = "google/gemini-3.6-flash"
     default_model_ollama: str = "llama3.2"
 
 

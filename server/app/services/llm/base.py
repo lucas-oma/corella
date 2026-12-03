@@ -14,6 +14,10 @@ class LLMResponse:
     text: str
     input_tokens: int | None
     output_tokens: int | None
+    # What the provider says the call actually cost, when it reports one
+    # (OpenRouter does). Preferred over pricing.py's static table — see
+    # pricing.py:response_cost_usd.
+    cost_usd: float | None = None
 
 
 class LLMError(Exception):
@@ -49,6 +53,10 @@ async def complete(
         from app.services.llm.gemini import complete as gemini_complete
 
         return await gemini_complete(model, messages, api_key, max_tokens)
+    if provider == LLMProvider.OPENROUTER:
+        from app.services.llm.openrouter import complete as openrouter_complete
+
+        return await openrouter_complete(model, messages, api_key, max_tokens)
     if provider == LLMProvider.OLLAMA:
         from app.services.llm.ollama import complete as ollama_complete
 

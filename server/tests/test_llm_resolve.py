@@ -104,3 +104,58 @@ async def test_preference_for_a_disconnected_provider_falls_back_to_auto(db, mak
     resolved = await resolve_provider(db, user.id)
     assert resolved is not None
     assert resolved.provider == LLMProvider.OLLAMA
+
+
+# --- OpenRouter ---------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_openrouter_user_credential_resolves_with_default_model(db, make_user):
+    user = await make_user()
+    db.add(
+        ProviderCredential(
+            owner_id=user.id, provider=LLMProvider.OPENROUTER, api_key_encrypted=encrypt_secret("sk-or-test")
+        )
+    )
+    await db.commit()
+
+    resolved = await resolve_provider(db, user.id)
+    assert resolved is not None
+    assert resolved.provider == LLMProvider.OPENROUTER
+    assert resolved.model == get_settings().default_model_openrouter == "google/gemini-3.6-flash"
+    assert resolved.api_key == "sk-or-test"
+
+
+@pytest.mark.asyncio
+async def test_openrouter_env_fallback(db, make_user, monkeypatch):
+    user = await make_user()
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "sk-or-env")
+
+    resolved = await resolve_provider(db, user.id)
+    assert resolved is not None
+    assert resolved.provider == LLMProvider.OPENROUTER
+    assert resolved.api_key == "sk-or-env"
+
+
+@pytest.mark.asyncio
+async def test_openrouter_preference_with_custom_model(db, make_user, monkeypatch):
+    user = await make_user()
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", "fake-env-key")
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "sk-or-env")
+    user.preferred_llm_provider = LLMProvider.OPENROUTER
+    user.preferred_llm_model = "deepseek/deepseek-v4.1-flash"
+    await db.commit()
+
+    resolved = await resolve_provider(db, user.id)
+    assert resolved.provider == LLMProvider.OPENROUTER
+    assert resolved.model == "deepseek/deepseek-v4.1-flash"
+
+
+@pytest.mark.asyncio
+async def test_gemini_outranks_openrouter_in_auto_mode(db, make_user, monkeypatch):
+    user = await make_user()
+    monkeypatch.setattr(get_settings(), "gemini_api_key", "fake-gemini")
+    monkeypatch.setattr(get_settings(), "openrouter_api_key", "sk-or-env")
+
+    resolved = await resolve_provider(db, user.id)
+    assert resolved.provider == LLMProvider.GEMINI

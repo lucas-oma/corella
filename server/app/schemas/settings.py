@@ -13,7 +13,7 @@ class ProviderStatus(BaseModel):
 
 class ProviderCredentialUpdate(BaseModel):
     """Body for PUT /api/settings/providers/{provider}. Anthropic/OpenAI/
-    Gemini expect `api_key`; Ollama expects `base_url`. Never returned back —
+    Gemini/OpenRouter expect `api_key`; Ollama expects `base_url`. Never returned back —
     write-only, standard secret-handling UX.
     """
 

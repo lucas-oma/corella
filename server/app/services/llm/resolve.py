@@ -11,7 +11,13 @@ from app.models.user import User
 
 # No CallProfile UI yet (that model stays unused, as it already is today) —
 # a fixed priority order stands in for per-user/per-profile provider choice.
-_PRIORITY = [LLMProvider.ANTHROPIC, LLMProvider.OPENAI, LLMProvider.GEMINI, LLMProvider.OLLAMA]
+_PRIORITY = [
+    LLMProvider.ANTHROPIC,
+    LLMProvider.OPENAI,
+    LLMProvider.GEMINI,
+    LLMProvider.OPENROUTER,
+    LLMProvider.OLLAMA,
+]
 
 
 @dataclass
@@ -27,6 +33,7 @@ def _default_model(provider: LLMProvider, settings: Settings) -> str:
         LLMProvider.ANTHROPIC: settings.default_model_anthropic,
         LLMProvider.OPENAI: settings.default_model_openai,
         LLMProvider.GEMINI: settings.default_model_gemini,
+        LLMProvider.OPENROUTER: settings.default_model_openrouter,
         LLMProvider.OLLAMA: settings.default_model_ollama,
     }[provider]
 
@@ -40,6 +47,8 @@ def _env_credential(provider: LLMProvider, settings: Settings) -> tuple[str | No
         return settings.openai_api_key, None
     if provider == LLMProvider.GEMINI:
         return settings.gemini_api_key, None
+    if provider == LLMProvider.OPENROUTER:
+        return settings.openrouter_api_key, None
     if provider == LLMProvider.OLLAMA:
         return None, settings.ollama_base_url
     return None, None

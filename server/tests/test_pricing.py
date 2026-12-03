@@ -1,7 +1,8 @@
 """app/services/llm/pricing.py — pure function, no DB needed."""
 
 from app.models.provider_credential import LLMProvider
-from app.services.llm.pricing import estimate_cost_usd
+from app.services.llm.base import LLMResponse
+from app.services.llm.pricing import estimate_cost_usd, response_cost_usd
 
 
 def test_known_model_hand_computed():
@@ -37,3 +38,19 @@ def test_unknown_model_returns_none_not_a_fabricated_number():
 def test_missing_token_counts_returns_none():
     assert estimate_cost_usd(LLMProvider.ANTHROPIC, "claude-sonnet-5", None, 500) is None
     assert estimate_cost_usd(LLMProvider.ANTHROPIC, "claude-sonnet-5", 500, None) is None
+
+
+def test_response_cost_prefers_provider_reported_cost():
+    response = LLMResponse(text="x", input_tokens=1_000_000, output_tokens=1_000_000, cost_usd=0.0123)
+    assert response_cost_usd(LLMProvider.OPENROUTER, "google/gemini-3.6-flash", response) == 0.0123
+
+
+def test_response_cost_falls_back_to_table():
+    # No reported cost: 400k in + 200k out at $0.75/$3.75 = 0.30 + 0.75 = 1.05
+    response = LLMResponse(text="x", input_tokens=400_000, output_tokens=200_000)
+    assert round(response_cost_usd(LLMProvider.OPENROUTER, "google/gemini-3.6-flash", response), 6) == 1.05
+
+
+def test_response_cost_unknown_openrouter_model_is_none():
+    response = LLMResponse(text="x", input_tokens=10, output_tokens=10)
+    assert response_cost_usd(LLMProvider.OPENROUTER, "deepseek/deepseek-v4.1-flash", response) is None

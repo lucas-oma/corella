@@ -27,7 +27,7 @@ from app.services.copilot.talk_ratio import talk_ratio
 from app.services.embeddings.qdrant_store import search_kb
 from app.services.embeddings.query import embed_query
 from app.services.llm.base import LLMError, LLMMessage, complete
-from app.services.llm.pricing import estimate_cost_usd
+from app.services.llm.pricing import response_cost_usd
 from app.services.llm.resolve import ResolvedProvider
 from app.services.transcript_format import format_transcript, speaker_share
 
@@ -128,9 +128,7 @@ async def run_cycle(
     # cleanly, so track it before parsing can fail. Logged even when cost is
     # None (unpriced model) — add_meeting_cost still records the ledger row,
     # just skips the meeting's running-total bump for that case.
-    cost = estimate_cost_usd(
-        provider.provider, provider.model, response.input_tokens, response.output_tokens
-    )
+    cost = response_cost_usd(provider.provider, provider.model, response)
     await add_meeting_cost(
         db,
         meeting_id,

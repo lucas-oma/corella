@@ -33,6 +33,7 @@ const PROVIDER_META: Record<ProviderStatus["provider"], { name: string; hint: st
   anthropic: { name: "Anthropic", hint: "Claude models via your own API key" },
   openai: { name: "OpenAI", hint: "GPT models via your own API key" },
   gemini: { name: "Gemini", hint: "Google Gemini models via your own API key" },
+  openrouter: { name: "OpenRouter", hint: "Any OpenRouter model (Gemini, DeepSeek, …) via your own API key" },
   ollama: { name: "Ollama", hint: "A local model server you point Corella at" },
 };
 
@@ -842,7 +843,13 @@ export default function Settings() {
                   {draftLlmProvider && (
                     <input
                       type="text"
-                      placeholder={aiOverview.language_model.model ?? "Model name"}
+                      placeholder={
+                        // OpenRouter ids are vendor/model — show the format
+                        // rather than another provider's active model name.
+                        draftLlmProvider === "openrouter"
+                          ? "Model id, e.g. deepseek/deepseek-v4.1-flash"
+                          : (aiOverview.language_model.model ?? "Model name")
+                      }
                       value={inputs.llmModel ?? ""}
                       onChange={(e) => setInputs((prev) => ({ ...prev, llmModel: e.target.value }))}
                       className="field w-full text-sm"

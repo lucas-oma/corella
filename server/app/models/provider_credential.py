@@ -14,12 +14,13 @@ class LLMProvider(str, enum.Enum):
     ANTHROPIC = "anthropic"
     OPENAI = "openai"
     GEMINI = "gemini"
+    OPENROUTER = "openrouter"
     OLLAMA = "ollama"
 
 
 class ProviderCredential(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     """A user's configuration for one LLM provider: an encrypted API key for
-    hosted providers, or a base URL for a self-hosted Ollama instance.
+    hosted providers (including OpenRouter), or a base URL for a self-hosted Ollama instance.
     """
 
     __tablename__ = "provider_credentials"
