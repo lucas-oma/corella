@@ -69,7 +69,7 @@ from app.services.embeddings.qdrant_store import (
     upsert_speaker_embedding,
 )
 from app.services.llm.base import LLMError, LLMMessage, complete
-from app.services.llm.pricing import estimate_cost_usd
+from app.services.llm.pricing import response_cost_usd
 from app.services.llm.resolve import resolve_provider
 from app.services.transcript_format import speaker_share
 from app.workers.celery_app import celery_app
@@ -943,9 +943,7 @@ async def _identify_speaker_name_async(meeting_id: str, speaker_id: str, embeddi
             logger.info("identify_speaker_name: skipped for speaker %s: %s", speaker_id, e)
             return
 
-        cost = estimate_cost_usd(
-            provider.provider, provider.model, response.input_tokens, response.output_tokens
-        )
+        cost = response_cost_usd(provider.provider, provider.model, response)
         await add_meeting_cost(
             db,
             meeting.id,

@@ -1,4 +1,5 @@
 from app.models.provider_credential import LLMProvider
+from app.services.llm.base import LLMResponse
 
 # USD per 1M tokens, (input, output). Point-in-time table (checked September
 # 2026) covering only the models actually reachable today — there's no
@@ -11,6 +12,10 @@ _PRICING: dict[tuple[LLMProvider, str], tuple[float, float]] = {
     (LLMProvider.ANTHROPIC, "claude-sonnet-5"): (2.00, 10.00),
     (LLMProvider.OPENAI, "gpt-4o-mini"): (0.15, 0.60),
     (LLMProvider.GEMINI, "gemini-3.6-flash"): (0.75, 3.75),
+    # Only a fallback: OpenRouter reports the real billed cost on every
+    # response (LLMResponse.cost_usd), which response_cost_usd prefers.
+    # Checked December 2026 on openrouter.ai/google/gemini-3.6-flash.
+    (LLMProvider.OPENROUTER, "google/gemini-3.6-flash"): (0.75, 3.75),
 }
 
 
@@ -31,3 +36,12 @@ def estimate_cost_usd(
         return None
     price_in, price_out = prices
     return (input_tokens / 1_000_000) * price_in + (output_tokens / 1_000_000) * price_out
+
+
+def response_cost_usd(provider: LLMProvider, model: str, response: LLMResponse) -> float | None:
+    """The cost to record for one completion: the provider's own reported
+    cost when it gives one (OpenRouter), otherwise estimate_cost_usd's
+    table-based estimate."""
+    if response.cost_usd is not None:
+        return response.cost_usd
+    return estimate_cost_usd(provider, model, response.input_tokens, response.output_tokens)

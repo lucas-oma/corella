@@ -38,6 +38,7 @@ def _env_configured(provider: LLMProvider, settings: Settings) -> bool:
             LLMProvider.ANTHROPIC: settings.anthropic_api_key,
             LLMProvider.OPENAI: settings.openai_api_key,
             LLMProvider.GEMINI: settings.gemini_api_key,
+            LLMProvider.OPENROUTER: settings.openrouter_api_key,
             LLMProvider.OLLAMA: settings.ollama_base_url,
         }[provider]
     )

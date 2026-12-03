@@ -59,7 +59,7 @@ Examples:
 
 Out of scope:
 
-- Vulnerabilities only in third-party services (Anthropic, OpenAI, Gemini, Deepgram, Hugging Face, Ollama, …)
+- Vulnerabilities only in third-party services (Anthropic, OpenAI, Gemini, OpenRouter, Deepgram, Hugging Face, Ollama, …)
 - Issues that already require host access, a leaked `.env` / `JWT_SECRET`, or a misconfigured deployment
 - Missing security headers or theoretical findings with no working impact
 - Volume / denial-of-service against a self-hosted instance with no auth bypass

@@ -303,7 +303,7 @@ export interface CopilotInsight {
 }
 
 export interface ProviderStatus {
-  provider: "anthropic" | "openai" | "gemini" | "ollama";
+  provider: "anthropic" | "openai" | "gemini" | "openrouter" | "ollama";
   connected: boolean;
   source: "user" | "env" | null;
 }

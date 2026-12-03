@@ -21,7 +21,7 @@ A self-hosted meeting assistant: it records a call from your browser (or takes a
 - **Speaker separation, live** — more than one voice on your own mic (an in-person meeting around one laptop) or on the shared tab audio gets split into "Speaker 1"/"Speaker 2" / "Them 1"/"Them 2" mid-call, not just after the fact.
 - **Cross-meeting voice recognition** — enroll your voice once and Corella recognizes you (and teammates in the same organization) across future calls; unrecognized speakers get identified live from what they say ("Hi, this is Lucas") via your configured LLM.
 - **Pluggable speech-to-text** — local `faster-whisper` by default (zero config), or Deepgram if you connect an API key — per-user, per-provider model overrides available in Settings.
-- **Pluggable copilot LLM** — Anthropic, OpenAI, Gemini (bring your own key), or a self-hosted Ollama instance — live suggestions, blockers, action items, a live coach score, and a closed-set sentiment during the call.
+- **Pluggable copilot LLM** — Anthropic, OpenAI, Gemini, OpenRouter (any of its models: Gemini, DeepSeek, …) (bring your own key), or a self-hosted Ollama instance — live suggestions, blockers, action items, a live coach score, and a closed-set sentiment during the call.
 - **Post-call reports** — auto-generated the moment a call finishes: title, summary, key topics, sentiment, notable quotes, action items, talk share, and a coach score, tuned by call type (sales/support/interview/1:1/meeting).
 - **Knowledge base** — upload your own documents; the live copilot retrieves relevant snippets via semantic search.
 - **Semantic search** — across your own meeting history, across your group's shared reports, or (as an org owner/admin) everything in the active organization.
@@ -59,7 +59,7 @@ The copilot LLM and the speech-to-text engine are each pluggable per user: a per
 |---|---|
 | Backend | Python, FastAPI, SQLAlchemy 2 (async) + Alembic, Celery |
 | Speech/ML | faster-whisper, Deepgram (optional), pyannote.audio (diarization + speaker embeddings), sentence-transformers / fastembed (KB + meeting search embeddings) |
-| LLM clients | Hand-rolled `httpx` clients for Anthropic, OpenAI, Gemini, Ollama — no SDK dependency |
+| LLM clients | Hand-rolled `httpx` clients for Anthropic, OpenAI, Gemini, OpenRouter, Ollama — no SDK dependency |
 | Data | PostgreSQL, Qdrant (vectors), Redis (broker + pub/sub) |
 | Frontend | React, TypeScript, Vite, Tailwind CSS, react-router |
 | Infra | Docker Compose (CPU-first; optional NVIDIA override) |
@@ -79,7 +79,7 @@ corella/
         asr/          faster-whisper + Deepgram clients, provider resolution
         diarization/   pyannote.audio wrapper, online speaker clustering
         alignment/     merges ASR output + diarization into labeled utterances
-        llm/           provider clients (anthropic/openai/gemini/ollama) + resolution
+        llm/           provider clients (anthropic/openai/gemini/openrouter/ollama) + resolution
         embeddings/    sentence-transformers/fastembed + Qdrant collections
         copilot/       live suggestions, post-call report generation
         admin/         cost-analytics aggregation
@@ -139,7 +139,8 @@ See [`.env.example`](.env.example) for the full, documented list. Highlights:
 - **Data stores**: `DATABASE_URL`, `REDIS_URL`, `QDRANT_URL` — defaults match `docker-compose.yml`'s service names, only change these if you're pointing at externally-hosted stores.
 - **Speech**: `HF_TOKEN` (diarization, see below), `WHISPER_MODEL`/`WHISPER_COMPUTE_TYPE`, optional `DEEPGRAM_API_KEY`/`DEFAULT_MODEL_DEEPGRAM`.
 - **Storage**: `AUDIO_STORAGE_PATH`/`MAX_AUDIO_UPLOAD_MB`, `KB_STORAGE_PATH`/`MAX_KB_UPLOAD_MB`, `EMBEDDING_MODEL`.
-- **LLM providers** (all optional instance-wide fallbacks — every provider is also configurable per-user in Settings): `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OLLAMA_BASE_URL`.
+- **LLM providers** (all optional instance-wide fallbacks — every provider is also configurable per-user in Settings): `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `OLLAMA_BASE_URL`.
+- **LLM default models** (used when a user hasn't picked a model in Settings): `DEFAULT_MODEL_ANTHROPIC` (`claude-sonnet-5`), `DEFAULT_MODEL_OPENAI` (`gpt-4o-mini`), `DEFAULT_MODEL_GEMINI` (`gemini-3.6-flash`), `DEFAULT_MODEL_OPENROUTER` (`google/gemini-3.6-flash`; OpenRouter ids are `vendor/model`), `DEFAULT_MODEL_OLLAMA` (`llama3.2`).
 
 Every credential (LLM and STT alike) follows the same precedence: the signed-in user's own saved key first, then the instance-wide `.env` value, and — for speech-to-text specifically — local `faster-whisper` as a final, always-available fallback that needs no key at all. A user can also pin an explicit provider/model/language override in Settings instead of relying on that automatic priority order.
 

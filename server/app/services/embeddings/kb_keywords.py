@@ -7,7 +7,7 @@ from app.models.cost import LLMUsageEvent, UsageKind
 from app.models.user import User
 from app.services.copilot.json_parse import as_str_list, parse_json_response
 from app.services.llm.base import LLMError, LLMMessage, complete
-from app.services.llm.pricing import estimate_cost_usd
+from app.services.llm.pricing import response_cost_usd
 from app.services.llm.resolve import resolve_provider
 
 logger = logging.getLogger(__name__)
@@ -60,9 +60,7 @@ async def extract_keywords_via_llm(db: AsyncSession, owner_id: UUID, text: str) 
         logger.info("KB keyword extraction skipped for owner %s: %s", owner_id, e)
         return None
 
-    cost = estimate_cost_usd(
-        provider.provider, provider.model, response.input_tokens, response.output_tokens
-    )
+    cost = response_cost_usd(provider.provider, provider.model, response)
     user = await db.get(User, owner_id)
     db.add(
         LLMUsageEvent(
