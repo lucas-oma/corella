@@ -28,6 +28,9 @@ dependencies = [
     "python-multipart==0.0.31",
     "celery==5.4.0",
     "redis==5.2.1",
+    # kombu 5.7 (pulled in by celery, unpinned) needs redis-py 6.1+: with redis 5.2.1 the
+    # worker crashes on start ("VersionMismatch"). Raise together with redis.
+    "kombu>=5.4,<5.6",
     "qdrant-client==1.12.1",
     "httpx==0.28.1",
     # Live recording (app/ws/live_session.py): faster-whisper depends only on
